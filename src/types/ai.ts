@@ -10,6 +10,7 @@ export type AiProviderId =
   | "openrouter"
   | "deepseek"
   | "groq"
+  | "xai"
   | "ollama"
   | "lm-studio"
   | "anthropic"

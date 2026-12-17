@@ -101,6 +101,7 @@ pub fn run() {
             commands::export::get_export_overview,
             commands::export::validate_selected_project,
             commands::export::export_selected_merged_resource_pack,
+            commands::export::read_resource_pack_icon,
             commands::export::export_selected_modified_jars,
             commands::export::export_modpack_files,
             commands::export::export_shaderpacks,

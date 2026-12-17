@@ -682,4 +682,52 @@ describe("SettingsScreen PLaMo panel", () => {
     expect(portuguese).toBeTruthy();
     expect(portuguese?.getAttribute("aria-disabled")).toBeNull();
   });
+
+  it("Grok（xAI）を選んでAPIキーとモデルを保存できる", async () => {
+    vi.mocked(getAiSettings).mockImplementation(async (provider) => (
+      provider === "xai"
+        ? {
+          provider: "xai",
+          configured: false,
+          model: "",
+          baseUrl: "https://api.x.ai/v1",
+          batchSize: 50,
+          concurrency: 2,
+          customPrompt: "",
+        }
+        : settings("openai", true)
+    ));
+    vi.mocked(saveAiProvider).mockResolvedValue({
+      provider: "xai",
+      configured: true,
+      model: "grok-4",
+      baseUrl: "https://api.x.ai/v1",
+      batchSize: 50,
+      concurrency: 2,
+      customPrompt: "",
+    });
+    const user = userEvent.setup();
+    render(<SettingsScreen />);
+    const providerSelect = await screen.findByRole("combobox", { name: "プロバイダー" });
+    fireEvent.click(providerSelect);
+    fireEvent.click(screen.getByRole("option", { name: "Grok（xAI）" }));
+
+    await waitFor(() => expect(getAiSettings).toHaveBeenCalledWith("xai"));
+    expect(screen.queryByLabelText("接続先URL")).toBeNull();
+
+    await user.type(screen.getByLabelText("APIキー"), "xai-test-key");
+    const modelInput = screen.getByRole("textbox", { name: "モデル" });
+    await user.clear(modelInput);
+    await user.type(modelInput, "grok-4");
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(saveAiProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "xai",
+        model: "grok-4",
+        baseUrl: "https://api.x.ai/v1",
+      }),
+      "xai-test-key",
+    ));
+  });
 });

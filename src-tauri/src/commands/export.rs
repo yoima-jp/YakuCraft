@@ -191,6 +191,8 @@ struct MergedPackExportRequest<'a> {
     manual_format: Option<ManualPackFormatInput>,
     direct_install: bool,
     overwrite: bool,
+    pack_description: Option<&'a str>,
+    pack_icon_path: Option<&'a Path>,
 }
 
 fn active_project_for_id<'a>(
@@ -468,6 +470,8 @@ pub async fn export_selected_merged_resource_pack(
     manual_format: Option<ManualPackFormatInput>,
     direct_install: bool,
     overwrite: bool,
+    pack_description: Option<String>,
+    pack_icon_path: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<MergedPackExportOutcome, AppError> {
     let active_project = Arc::clone(&state.active_project);
@@ -486,12 +490,21 @@ pub async fn export_selected_merged_resource_pack(
                 manual_format,
                 direct_install,
                 overwrite,
+                pack_description: pack_description.as_deref(),
+                pack_icon_path: pack_icon_path.as_deref().map(Path::new),
             },
             &exported_paths,
         )
     })
     .await
     .map_err(|error| task_error(error.to_string()))?
+}
+
+#[tauri::command]
+pub async fn read_resource_pack_icon(path: String) -> Result<Vec<u8>, AppError> {
+    tauri::async_runtime::spawn_blocking(move || load_validated_pack_icon(Path::new(&path)))
+        .await
+        .map_err(|error| task_error(error.to_string()))?
 }
 
 #[tauri::command]
@@ -1062,6 +1075,8 @@ fn export_selected_merged_resource_pack_core(
         manual_format,
         direct_install,
         overwrite,
+        pack_description,
+        pack_icon_path,
     } = request;
     let units = selected_units(opened, selected_ids)?;
     let target_locale = opened
@@ -1195,22 +1210,29 @@ fn export_selected_merged_resource_pack_core(
         .first()
         .map(|(_, context)| context.target_locale.as_str())
         .unwrap_or(yc_language::DEFAULT_TARGET_LOCALE);
-    let pack_description = if normalize_locale(target_locale) == yc_language::DEFAULT_TARGET_LOCALE
-    {
-        format!("{pack_name} の日本語訳（{} mod）", merged_mods.len())
-    } else {
-        let mod_label = if merged_mods.len() == 1 {
-            "mod"
+    let default_pack_description =
+        if normalize_locale(target_locale) == yc_language::DEFAULT_TARGET_LOCALE {
+            format!("{pack_name} の日本語訳（{} mod）", merged_mods.len())
         } else {
-            "mods"
+            let mod_label = if merged_mods.len() == 1 {
+                "mod"
+            } else {
+                "mods"
+            };
+            format!(
+                "{pack_name} translation ({target_locale}, {} {mod_label})",
+                merged_mods.len(),
+            )
         };
-        format!(
-            "{pack_name} translation ({target_locale}, {} {mod_label})",
-            merged_mods.len(),
-        )
-    };
+    let pack_description = pack_description
+        .map(str::trim)
+        .filter(|description| !description.is_empty())
+        .unwrap_or(&default_pack_description);
     let result = (|| {
-        let extra_files = plamo_extra_files(project_includes_plamo_output(opened)?);
+        let mut extra_files = plamo_extra_files(project_includes_plamo_output(opened)?);
+        if let Some(icon_path) = pack_icon_path {
+            extra_files.push(("pack.png".to_owned(), load_validated_pack_icon(icon_path)?));
+        }
         let report = export_merged_resource_pack(
             &merged_mods,
             MergedResourcePackOptions {
@@ -1219,7 +1241,7 @@ fn export_selected_merged_resource_pack_core(
                     major: format.major,
                     minor: format.minor,
                 }),
-                pack_description: Some(&pack_description),
+                pack_description: Some(pack_description),
                 extra_files: &extra_files,
             },
             &staging,
@@ -1268,6 +1290,90 @@ fn export_selected_merged_resource_pack_core(
     result
 }
 
+const PACK_ICON_PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+// リソースパックのアイコン(pack.png)はZIPへそのまま同梱するため、
+// 巨大ファイルやPNGボムによるメモリ消費を防ぐ上限を設ける。
+const MAX_PACK_ICON_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PACK_ICON_DECODED_BYTES: usize = 32 * 1024 * 1024;
+
+fn load_validated_pack_icon(path: &Path) -> Result<Vec<u8>, AppError> {
+    let link_metadata = fs::symlink_metadata(path).map_err(|_| invalid_pack_icon_error())?;
+    if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
+        return Err(invalid_pack_icon_error());
+    }
+    if link_metadata.len() > MAX_PACK_ICON_BYTES as u64 {
+        return Err(pack_icon_too_large_error());
+    }
+    let file = File::open(path).map_err(|_| invalid_pack_icon_error())?;
+    let file_metadata = file.metadata().map_err(|_| invalid_pack_icon_error())?;
+    if !file_metadata.is_file() {
+        return Err(invalid_pack_icon_error());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // 検査後にシンボリックリンクや別ファイルへ差し替えられた場合は読み込まない。
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(invalid_pack_icon_error());
+        }
+    }
+    if file_metadata.len() > MAX_PACK_ICON_BYTES as u64 {
+        return Err(pack_icon_too_large_error());
+    }
+    // 読み込み途中でファイルが増えても上限 + 1 バイト以上はメモリへ載せない。
+    let mut bytes =
+        Vec::with_capacity(file_metadata.len().min(MAX_PACK_ICON_BYTES as u64) as usize);
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(file, (MAX_PACK_ICON_BYTES + 1) as u64),
+        &mut bytes,
+    )
+    .map_err(|_| invalid_pack_icon_error())?;
+    if bytes.len() > MAX_PACK_ICON_BYTES {
+        return Err(pack_icon_too_large_error());
+    }
+    if !bytes.starts_with(PACK_ICON_PNG_SIGNATURE) || !is_decodable_pack_icon_png(&bytes) {
+        return Err(invalid_pack_icon_error());
+    }
+    Ok(bytes)
+}
+
+fn is_decodable_pack_icon_png(bytes: &[u8]) -> bool {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_limits(png::Limits {
+        bytes: MAX_PACK_ICON_DECODED_BYTES,
+    });
+    let Ok(mut reader) = decoder.read_info() else {
+        return false;
+    };
+    let info = reader.info();
+    if info.width == 0 || info.height == 0 {
+        return false;
+    }
+    let Some(output_size) = reader.output_buffer_size() else {
+        return false;
+    };
+    if output_size > MAX_PACK_ICON_DECODED_BYTES {
+        return false;
+    }
+    let mut decoded = vec![0; output_size];
+    reader.next_frame(&mut decoded).is_ok() && reader.finish().is_ok()
+}
+
+fn invalid_pack_icon_error() -> AppError {
+    AppError::simple(
+        "invalid_pack_icon",
+        &yc_locale::t!("export.pack_icon_invalid"),
+    )
+}
+
+fn pack_icon_too_large_error() -> AppError {
+    AppError::simple(
+        "pack_icon_too_large",
+        &yc_locale::t!("export.pack_icon_too_large"),
+    )
+}
+
 #[cfg(test)]
 pub(crate) fn benchmark_export_selected_merged_resource_pack(
     opened: &OpenedProject,
@@ -1283,6 +1389,8 @@ pub(crate) fn benchmark_export_selected_merged_resource_pack(
             manual_format: None,
             direct_install: true,
             overwrite: true,
+            pack_description: None,
+            pack_icon_path: None,
         },
         &Arc::new(std::sync::Mutex::new(HashSet::new())),
     )
@@ -4490,8 +4598,9 @@ mod export_path_regression_tests {
         active_project_for_id, benchmark_export_selected_modified_jars, export_context,
         export_language_file_and_record, export_resource_pack_core,
         export_selected_language_files_core, export_selected_merged_resource_pack_core,
-        legacy_parse_escapes_namespaces, original_jar_is_in_instance_mods,
-        restore_modified_jar_core, sha256_file_hex, validate_project_core_for_units,
+        legacy_parse_escapes_namespaces, load_validated_pack_icon,
+        original_jar_is_in_instance_mods, restore_modified_jar_core, sha256_file_hex,
+        validate_project_core_for_units,
     };
     use crate::commands::editor::update_entries_batch_core;
     use crate::{
@@ -5022,6 +5131,8 @@ mod export_path_regression_tests {
                     manual_format: None,
                     direct_install: true,
                     overwrite,
+                    pack_description: None,
+                    pack_icon_path: None,
                 },
                 &exported_paths,
             )
@@ -5577,5 +5688,122 @@ mod export_path_regression_tests {
                 .expect("Forge escape mode should be inspected");
 
         assert_eq!(modes, ["fixture"]);
+    }
+
+    #[test]
+    fn merged_resource_pack_applies_custom_description_and_pack_icon() {
+        let (temporary, opened, mod_unit_id) = export_project_fixture();
+        let exported_paths = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let icon_path = temporary.0.join("pack-icon.png");
+        let mut icon_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut icon_bytes, 1, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("PNG header should write");
+            writer
+                .write_image_data(&[0x10, 0x20, 0x30, 0xff])
+                .expect("PNG pixels should write");
+        }
+        fs::write(&icon_path, &icon_bytes).expect("icon PNG should be written");
+
+        let custom_output = temporary.0.join("custom-pack.zip");
+        let outcome = export_selected_merged_resource_pack_core(
+            &opened,
+            MergedPackExportRequest {
+                selected_ids: &[mod_unit_id],
+                requested_output: Some(&custom_output),
+                minecraft_version: "1.20.4",
+                manual_format: None,
+                direct_install: false,
+                overwrite: true,
+                pack_description: Some("  カスタム説明文\n2行目  "),
+                pack_icon_path: Some(&icon_path),
+            },
+            &exported_paths,
+        )
+        .expect("custom resource pack export should succeed");
+        assert!(matches!(outcome, MergedPackExportOutcome::Completed { .. }));
+
+        let archive_file = fs::File::open(&custom_output).expect("custom ZIP should open");
+        let mut archive = zip::ZipArchive::new(archive_file).expect("custom ZIP should parse");
+        let mut mcmeta = String::new();
+        std::io::Read::read_to_string(
+            &mut archive
+                .by_name("pack.mcmeta")
+                .expect("pack.mcmeta should exist"),
+            &mut mcmeta,
+        )
+        .expect("pack.mcmeta should read");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&mcmeta).expect("pack.mcmeta should be valid JSON");
+        assert_eq!(parsed["pack"]["description"], "カスタム説明文\n2行目");
+
+        let mut archived_icon = Vec::new();
+        std::io::Read::read_to_end(
+            &mut archive.by_name("pack.png").expect("pack.png should exist"),
+            &mut archived_icon,
+        )
+        .expect("pack.png should read");
+        assert_eq!(archived_icon, icon_bytes);
+
+        let fallback_output = temporary.0.join("default-pack.zip");
+        export_selected_merged_resource_pack_core(
+            &opened,
+            MergedPackExportRequest {
+                selected_ids: &[mod_unit_id],
+                requested_output: Some(&fallback_output),
+                minecraft_version: "1.20.4",
+                manual_format: None,
+                direct_install: false,
+                overwrite: true,
+                pack_description: Some("   "),
+                pack_icon_path: None,
+            },
+            &exported_paths,
+        )
+        .expect("fallback resource pack export should succeed");
+        let fallback_file = fs::File::open(&fallback_output).expect("fallback ZIP should open");
+        let mut fallback_archive =
+            zip::ZipArchive::new(fallback_file).expect("fallback ZIP should parse");
+        let mut fallback_mcmeta = String::new();
+        std::io::Read::read_to_string(
+            &mut fallback_archive
+                .by_name("pack.mcmeta")
+                .expect("pack.mcmeta should exist"),
+            &mut fallback_mcmeta,
+        )
+        .expect("pack.mcmeta should read");
+        let fallback_parsed: serde_json::Value =
+            serde_json::from_str(&fallback_mcmeta).expect("pack.mcmeta should be valid JSON");
+        assert!(
+            fallback_parsed["pack"]["description"]
+                .as_str()
+                .expect("description should be a string")
+                .contains("の日本語訳")
+        );
+        assert!(fallback_archive.by_name("pack.png").is_err());
+    }
+
+    #[test]
+    fn load_validated_pack_icon_rejects_invalid_png() {
+        let temporary = TemporaryDirectory::create();
+        let invalid_path = temporary.0.join("invalid.png");
+        fs::write(&invalid_path, b"not a png").expect("invalid file should be written");
+        let error =
+            load_validated_pack_icon(&invalid_path).expect_err("non-PNG file should be rejected");
+        assert_eq!(error.code, "invalid_pack_icon");
+    }
+
+    #[test]
+    fn load_validated_pack_icon_rejects_oversized_file() {
+        let temporary = TemporaryDirectory::create();
+        let oversized_path = temporary.0.join("oversized.png");
+        let file = fs::File::create(&oversized_path).expect("oversized file should be created");
+        file.set_len((super::MAX_PACK_ICON_BYTES + 1) as u64)
+            .expect("oversized length should be set");
+        let error = load_validated_pack_icon(&oversized_path)
+            .expect_err("oversized file should be rejected");
+        assert_eq!(error.code, "pack_icon_too_large");
     }
 }

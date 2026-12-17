@@ -29,6 +29,7 @@ import {
   getExportOverview,
   restoreModpackFile,
   restoreModifiedJar,
+  readResourcePackIcon,
   validateSelectedProject,
   type ExportIssueDto,
   type SelectedExportValidationDto,
@@ -281,6 +282,35 @@ function mergeOutputFileName(
   return `${name}${version ? `-${safeFileComponent(version)}` : ""}-${suffix}.zip`;
 }
 
+function defaultResourcePackUnitLabel(
+  unit: ReturnType<typeof useProjectStore.getState>["modUnits"][number] | undefined,
+) {
+  if (!unit) return "mod";
+  if (unit.sourceKind === "modpack") return "Modpack 固有（クエスト・KubeJS）";
+  const name = unit.name?.trim() || unit.sourceFilename;
+  const version = unit.version?.trim();
+  return version ? `${name} ${version}` : name;
+}
+
+function defaultResourcePackDescription(
+  units: ReturnType<typeof useProjectStore.getState>["modUnits"],
+  selectedIds: number[],
+  projectName: string,
+  instancePath: string | null,
+  targetLocale: string,
+) {
+  const selectedUnits = units.filter((unit) => selectedIds.includes(unit.id) && unit.sourceKind !== "shaderpack");
+  const count = selectedUnits.length;
+  const packName = count === 1
+    ? defaultResourcePackUnitLabel(selectedUnits[0])
+    : mergedPackName(projectName, instancePath);
+  const normalizedTarget = targetLocale.toLowerCase().replaceAll("-", "_");
+  if (normalizedTarget === "ja_jp") {
+    return `${packName} の日本語訳（${count} mod）`;
+  }
+  return `${packName} translation (${normalizedTarget}, ${count} ${count === 1 ? "mod" : "mods"})`;
+}
+
 type ValidationVirtualRow =
   | { kind: "missing"; id: string; modName: string; count: number }
   | { kind: "mod"; id: string; modName: string }
@@ -371,6 +401,10 @@ export function ExportScreen() {
   const [manualMinecraftVersion, setManualMinecraftVersion] = useState("");
   const [manualFormatMajor, setManualFormatMajor] = useState("");
   const [manualFormatMinor, setManualFormatMinor] = useState("");
+  const [packDescription, setPackDescription] = useState("");
+  const [packIconPath, setPackIconPath] = useState<string | null>(null);
+  const [packIconPreviewUrl, setPackIconPreviewUrl] = useState<string | null>(null);
+  const [packIconError, setPackIconError] = useState<string | null>(null);
   const [namespace, setNamespace] = useState("");
   const [destination, setDestination] = useState<"instance" | "folder">("folder");
   const [replaceInPlace, setReplaceInPlace] = useState(false);
@@ -389,6 +423,7 @@ export function ExportScreen() {
   const blockingIssuesRef = useRef<HTMLUListElement>(null);
   const focusIssue = useRef<"placeholder" | "blocking" | null>(null);
   const latestValidationRequest = useRef(0);
+  const latestPackIconRequest = useRef(0);
   const screenActive = useRef(false);
 
   useEffect(() => {
@@ -411,23 +446,36 @@ export function ExportScreen() {
     return () => {
       screenActive.current = false;
       latestValidationRequest.current += 1;
+      latestPackIconRequest.current += 1;
     };
   }, []);
+
+  useEffect(() => () => {
+    if (packIconPreviewUrl && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(packIconPreviewUrl);
+    }
+  }, [packIconPreviewUrl]);
 
   // Reactのデータ取得例に沿ってcleanupで古い要求を無効化し、要求時のIDも照合して共有storeを守る。
   // https://react.dev/reference/react/useEffect#fetching-data-with-effects
   useEffect(() => {
     if (!projectId) {
+      latestPackIconRequest.current += 1;
       // Project-owned UI state must be cleared before this screen can be reused for another project.
       // oxlint-disable-next-line react/set-state-in-effect
       setLoadedProjectId(null);
       setBusy(false);
       setRestoringId(null);
       setRestoreError(null);
+      setPackDescription("");
+      setPackIconPath(null);
+      setPackIconPreviewUrl(null);
+      setPackIconError(null);
       return;
     }
     let active = true;
     latestValidationRequest.current += 1;
+    latestPackIconRequest.current += 1;
     // Keep A's fields hidden while this effect loads the project that replaced it.
     // oxlint-disable-next-line react/set-state-in-effect
     setLoadedProjectId(null);
@@ -439,6 +487,10 @@ export function ExportScreen() {
     setRestoringId(null);
     setRestoreError(null);
     setError(null);
+    setPackDescription("");
+    setPackIconPath(null);
+    setPackIconPreviewUrl(null);
+    setPackIconError(null);
     void (async () => {
       const [summary, units, exportOverview] = await Promise.all([
         getProjectSummary(),
@@ -841,6 +893,7 @@ export function ExportScreen() {
           if (!isCurrentProject(startingProjectId)) return;
         }
       } else if (kind === "resourcePack") {
+        const customPackDescription = packDescription.trim() || null;
         let outputPath: string | null = null;
         if (destination === "folder") {
           outputPath = await saveFileDialog({ defaultPath, filters: [{ name: "ZIP", extensions: ["zip"] }] });
@@ -855,6 +908,8 @@ export function ExportScreen() {
           manualPackFormat,
           destination === "instance",
           false,
+          customPackDescription,
+          packIconPath,
         );
         if (!isCurrentProject(startingProjectId)) return;
         if (outcome.status === "overwriteRequired") {
@@ -874,6 +929,8 @@ export function ExportScreen() {
             manualPackFormat,
             destination === "instance",
             true,
+            customPackDescription,
+            packIconPath,
           );
           if (!isCurrentProject(startingProjectId)) return;
         }
@@ -1042,6 +1099,38 @@ export function ExportScreen() {
     setReplaceInPlace(checked);
   };
 
+  const choosePackIcon = async () => {
+    const startingProjectId = projectId;
+    if (!startingProjectId || loadedProjectId !== startingProjectId || !isCurrentProject(startingProjectId)) return;
+    const requestId = ++latestPackIconRequest.current;
+    setPackIconError(null);
+    try {
+      const selected = await openFileDialog({
+        multiple: false,
+        filters: [{ name: "PNG", extensions: ["png"] }],
+      });
+      if (requestId !== latestPackIconRequest.current || !isCurrentProject(startingProjectId)) return;
+      const selectedPath = Array.isArray(selected) ? selected[0] ?? null : selected;
+      if (!selectedPath) return;
+      const bytes = await readResourcePackIcon(selectedPath);
+      if (requestId !== latestPackIconRequest.current || !isCurrentProject(startingProjectId)) return;
+      const previewUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+      setPackIconPath(selectedPath);
+      setPackIconPreviewUrl(previewUrl);
+    } catch (cause: unknown) {
+      if (requestId === latestPackIconRequest.current && isCurrentProject(startingProjectId)) {
+        setPackIconError(errorMessage(cause));
+      }
+    }
+  };
+
+  const clearPackIcon = () => {
+    latestPackIconRequest.current += 1;
+    setPackIconPath(null);
+    setPackIconPreviewUrl(null);
+    setPackIconError(null);
+  };
+
   const displayIssues = useMemo<ExportIssueDto[]>(
     () => selectedIds.length > 0 ? validation?.issues ?? [] : [],
     [selectedIds.length, validation?.issues],
@@ -1119,6 +1208,16 @@ export function ExportScreen() {
   }
 
   const activeReplacements = overview?.activeReplacements ?? [];
+  const contributingResourcePackIds = selectedIds.filter((id) =>
+    details.includedNamespaces.some((item) => item.modUnitId === id),
+  );
+  const defaultPackDescription = defaultResourcePackDescription(
+    modUnits,
+    contributingResourcePackIds.length > 0 ? contributingResourcePackIds : selectedIds,
+    details.project.displayName,
+    overview?.instancePath ?? null,
+    details.targetLocale,
+  );
 
   return (
     <section className="focus-page export-screen" aria-labelledby="export-title">
@@ -1230,6 +1329,45 @@ export function ExportScreen() {
               {minecraftVersionEvidence(details.minecraftVersionDetection)}
             </small>
           )}
+          <label className="export-screen__field">
+            {t("export.field.packDescription")}
+            <textarea
+              rows={2}
+              value={packDescription}
+              onChange={(event) => setPackDescription(event.currentTarget.value)}
+              placeholder={defaultPackDescription}
+            />
+          </label>
+          <div className="export-screen__field">
+            <span>{t("export.field.packIcon")}</span>
+            <div className="export-pack-icon">
+              {packIconPreviewUrl && (
+                <img
+                  className="export-pack-icon__preview"
+                  src={packIconPreviewUrl}
+                  alt={t("export.packIcon.previewAlt")}
+                />
+              )}
+              <div className="export-pack-icon__controls">
+                {packIconPath && (
+                  <span className="export-pack-icon__name selectable" title={packIconPath}>
+                    {packIconPath.split(/[\\/]/).at(-1) ?? packIconPath}
+                  </span>
+                )}
+                <div className="export-pack-icon__actions">
+                  <SecondaryButton disabled={busy} onClick={() => void choosePackIcon()}>
+                    {packIconPath ? t("export.action.changeIcon") : t("export.action.chooseIcon")}
+                  </SecondaryButton>
+                  {packIconPath && (
+                    <SecondaryButton disabled={busy} onClick={clearPackIcon}>
+                      {t("export.action.clearIcon")}
+                    </SecondaryButton>
+                  )}
+                </div>
+              </div>
+            </div>
+            {packIconError && <span className="export-screen__hint export-issue--error" role="alert">{packIconError}</span>}
+          </div>
           <Disclosure className="export-screen__advanced" title={t("export.field.advancedSettings")}>
             <label className="export-screen__field">
               {t("export.field.minecraftVersionNotListed")}

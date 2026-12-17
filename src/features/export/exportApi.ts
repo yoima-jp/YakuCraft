@@ -163,6 +163,8 @@ export function exportSelectedMergedResourcePack(
   manualFormat: ManualPackFormatDto | undefined,
   directInstall: boolean,
   overwrite: boolean,
+  packDescription?: string | null,
+  packIconPath?: string | null,
 ) {
   return invokeExport<MergedPackExportOutcomeDto>("export_selected_merged_resource_pack", {
     projectId,
@@ -172,7 +174,13 @@ export function exportSelectedMergedResourcePack(
     manualFormat: manualFormat ?? null,
     directInstall,
     overwrite,
+    packDescription: packDescription ?? null,
+    packIconPath: packIconPath ?? null,
   });
+}
+
+export function readResourcePackIcon(path: string) {
+  return invokeExport<number[]>("read_resource_pack_icon", { path });
 }
 
 export function exportSelectedModifiedJars(

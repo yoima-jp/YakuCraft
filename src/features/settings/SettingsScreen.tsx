@@ -34,6 +34,7 @@ type SettingsProviderKey =
   | "settings.providerOpenrouter"
   | "settings.providerDeepseek"
   | "settings.providerGroq"
+  | "settings.providerXai"
   | "settings.providerOllama"
   | "settings.providerLmStudio"
   | "settings.providerOpenaiCompatible"
@@ -57,6 +58,7 @@ const PROVIDERS: Array<[AiProviderId, SettingsProviderKey]> = [
   ["openai", "settings.providerOpenai"],
   ["anthropic", "settings.providerClaude"],
   ["gemini", "settings.providerGemini"],
+  ["xai", "settings.providerXai"],
   ["openrouter", "settings.providerOpenrouter"],
   ["deepseek", "settings.providerDeepseek"],
   ["groq", "settings.providerGroq"],

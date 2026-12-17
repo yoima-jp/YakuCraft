@@ -113,6 +113,7 @@ const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/opena
 const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
 const DEEPSEEK_URL: &str = "https://api.deepseek.com";
 const GROQ_URL: &str = "https://api.groq.com/openai/v1";
+const XAI_URL: &str = "https://api.x.ai/v1";
 const OLLAMA_URL: &str = "http://localhost:11434/v1";
 const LM_STUDIO_URL: &str = "http://localhost:1234/v1";
 const ANTHROPIC_URL: &str = "https://api.anthropic.com";
@@ -696,6 +697,7 @@ pub async fn list_ai_models(
         | ProviderId::OpenRouter
         | ProviderId::DeepSeek
         | ProviderId::Groq
+        | ProviderId::Xai
         | ProviderId::Ollama
         | ProviderId::LmStudio => {
             yc_ai::openai_compatible::list_models(
@@ -1546,6 +1548,7 @@ fn provider_is_configured(
         | ProviderId::OpenRouter
         | ProviderId::DeepSeek
         | ProviderId::Groq
+        | ProviderId::Xai
         | ProviderId::Ollama
         | ProviderId::LmStudio => OpenAiCompatibleProvider::new(
             provider_base_url(provider, &config.base_url),
@@ -1592,6 +1595,7 @@ fn provider_requires_api_key(provider: ProviderId) -> bool {
             | ProviderId::OpenRouter
             | ProviderId::DeepSeek
             | ProviderId::Groq
+            | ProviderId::Xai
             | ProviderId::Anthropic
             | ProviderId::DeepL
     )
@@ -1605,6 +1609,7 @@ fn provider_base_url(provider: ProviderId, custom_url: &str) -> &str {
         ProviderId::OpenRouter => OPENROUTER_URL,
         ProviderId::DeepSeek => DEEPSEEK_URL,
         ProviderId::Groq => GROQ_URL,
+        ProviderId::Xai => XAI_URL,
         ProviderId::Ollama => OLLAMA_URL,
         ProviderId::LmStudio => LM_STUDIO_URL,
         ProviderId::Anthropic => ANTHROPIC_URL,
@@ -1673,6 +1678,7 @@ const CREDENTIAL_PROVIDERS_BY_MIGRATION_PRIORITY: &[ProviderId] = &[
     ProviderId::OpenRouter,
     ProviderId::DeepSeek,
     ProviderId::Groq,
+    ProviderId::Xai,
     ProviderId::OpenAiCompatible,
     ProviderId::DeepL,
     ProviderId::Ollama,
@@ -1787,6 +1793,7 @@ fn parse_provider(provider: &str) -> Result<ProviderId, AppError> {
         "openrouter" => Ok(ProviderId::OpenRouter),
         "deepseek" => Ok(ProviderId::DeepSeek),
         "groq" => Ok(ProviderId::Groq),
+        "xai" => Ok(ProviderId::Xai),
         "ollama" => Ok(ProviderId::Ollama),
         "lm-studio" => Ok(ProviderId::LmStudio),
         "anthropic" => Ok(ProviderId::Anthropic),
@@ -1847,6 +1854,7 @@ fn validate_ai_config(config: &SaveAiProviderInput) -> Result<(), AppError> {
             | ProviderId::OpenRouter
             | ProviderId::DeepSeek
             | ProviderId::Groq
+            | ProviderId::Xai
             | ProviderId::Ollama
             | ProviderId::LmStudio
     ) {
@@ -1885,6 +1893,7 @@ fn build_provider(
         | ProviderId::OpenRouter
         | ProviderId::DeepSeek
         | ProviderId::Groq
+        | ProviderId::Xai
         | ProviderId::Ollama
         | ProviderId::LmStudio => Box::new(
             OpenAiCompatibleProvider::new(
@@ -2055,6 +2064,7 @@ fn provider_display_name(provider: ProviderId) -> &'static str {
         ProviderId::OpenRouter => "OpenRouter",
         ProviderId::DeepSeek => "DeepSeek",
         ProviderId::Groq => "Groq",
+        ProviderId::Xai => "Grok",
         ProviderId::Ollama => "Ollama",
         ProviderId::LmStudio => "LM Studio",
         ProviderId::Anthropic => "Claude",
@@ -2763,6 +2773,7 @@ mod tests {
             ProviderId::OpenRouter,
             ProviderId::DeepSeek,
             ProviderId::Groq,
+            ProviderId::Xai,
             ProviderId::Ollama,
             ProviderId::LmStudio,
             ProviderId::Anthropic,
@@ -2973,6 +2984,7 @@ mod tests {
             (ProviderId::OpenRouter, "https://openrouter.ai/api/v1"),
             (ProviderId::DeepSeek, "https://api.deepseek.com"),
             (ProviderId::Groq, "https://api.groq.com/openai/v1"),
+            (ProviderId::Xai, "https://api.x.ai/v1"),
             (ProviderId::Ollama, "http://localhost:11434/v1"),
             (ProviderId::LmStudio, "http://localhost:1234/v1"),
             (ProviderId::Anthropic, "https://api.anthropic.com"),

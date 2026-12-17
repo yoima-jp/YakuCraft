@@ -11,6 +11,7 @@ import {
   exportSelectedModifiedJars,
   exportShaderpacks,
   getExportOverview,
+  readResourcePackIcon,
   restoreModifiedJar,
   validateSelectedProject,
 } from "./exportApi";
@@ -41,6 +42,7 @@ vi.mock("./exportApi", () => ({
   exportSelectedModifiedJars: vi.fn(),
   exportShaderpacks: vi.fn(),
   getExportOverview: vi.fn(),
+  readResourcePackIcon: vi.fn(),
   restoreModifiedJar: vi.fn(),
   validateSelectedProject: vi.fn(),
 }));
@@ -574,5 +576,94 @@ describe("Export format and validation", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(restoreModifiedJar).toHaveBeenCalledOnce();
     confirm.mockRestore();
+  });
+
+  it("リソースパックに任意の説明文とPNGアイコンを設定して書き出せる", async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const createObjectURL = vi.fn(() => "blob:pack-icon");
+    const revokeObjectURL = vi.fn();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    try {
+      vi.mocked(openFileDialog).mockResolvedValue("C:\\icons\\pack.png");
+      vi.mocked(readResourcePackIcon).mockResolvedValue([137, 80, 78, 71]);
+      vi.mocked(saveFileDialog).mockResolvedValue("C:\\exports\\pack.zip");
+      vi.mocked(exportSelectedMergedResourcePack).mockResolvedValue({
+        status: "completed",
+        outputPath: "C:\\exports\\pack.zip",
+        directlyInstalled: false,
+        modResults: [],
+        conflicts: [],
+      });
+
+      render(<ExportScreen />);
+      const description = await screen.findByLabelText("説明文");
+      expect(description.getAttribute("placeholder")).toBe("Fixture 1 1.0 の日本語訳（1 mod）");
+      fireEvent.change(description, { target: { value: "カスタム説明文" } });
+
+      fireEvent.click(screen.getByRole("button", { name: "画像を選択" }));
+      await waitFor(() => expect(readResourcePackIcon).toHaveBeenCalledWith("C:\\icons\\pack.png"));
+      expect(screen.getByAltText("パックアイコンのプレビュー").getAttribute("src")).toBe("blob:pack-icon");
+      expect(screen.getByText("pack.png")).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId("export-start"));
+      await waitFor(() => expect(exportSelectedMergedResourcePack).toHaveBeenCalledWith(
+        "project-1",
+        [1],
+        "C:\\exports\\pack.zip",
+        "1.21.1",
+        undefined,
+        false,
+        false,
+        "カスタム説明文",
+        "C:\\icons\\pack.png",
+      ));
+
+      fireEvent.click(screen.getByRole("button", { name: "解除" }));
+      expect(screen.queryByAltText("パックアイコンのプレビュー")).toBeNull();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:pack-icon");
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
+
+  it("アイコン読み込み中に解除したあと遅れて返った結果で上書きしない", async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    let nextUrl = 0;
+    URL.createObjectURL = vi.fn(() => `blob:pack-icon-${++nextUrl}`);
+    URL.revokeObjectURL = vi.fn();
+    try {
+      const slowIconRead = deferred<number[]>();
+      vi.mocked(openFileDialog)
+        .mockResolvedValueOnce("C:\\icons\\first.png")
+        .mockResolvedValueOnce("C:\\icons\\second.png");
+      vi.mocked(readResourcePackIcon)
+        .mockResolvedValueOnce([137, 80, 78, 71])
+        .mockReturnValueOnce(slowIconRead.promise);
+
+      render(<ExportScreen />);
+      fireEvent.click(await screen.findByRole("button", { name: "画像を選択" }));
+      await waitFor(() => expect(screen.getByText("first.png")).toBeTruthy());
+
+      fireEvent.click(screen.getByRole("button", { name: "変更" }));
+      await waitFor(() => expect(readResourcePackIcon).toHaveBeenCalledWith("C:\\icons\\second.png"));
+
+      fireEvent.click(screen.getByRole("button", { name: "解除" }));
+      expect(screen.queryByAltText("パックアイコンのプレビュー")).toBeNull();
+
+      await act(async () => {
+        slowIconRead.resolve([137, 80, 78, 71]);
+        await slowIconRead.promise;
+      });
+
+      expect(screen.queryByAltText("パックアイコンのプレビュー")).toBeNull();
+      expect(screen.queryByText("second.png")).toBeNull();
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 });

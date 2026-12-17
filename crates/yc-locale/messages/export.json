@@ -600,5 +600,19 @@
     "zh-Hans": "光影包：{filename}",
     "zh-Hant": "光影包：{filename}",
     "ko": "셰이더 팩: {filename}"
+  },
+  "export.pack_icon_invalid": {
+    "ja": "パックアイコンは有効な PNG 画像を選んでください。",
+    "en": "Choose a valid PNG image for the pack icon.",
+    "zh-Hans": "请为资源包图标选择有效的 PNG 图片。",
+    "zh-Hant": "請為資源包圖示選擇有效的 PNG 圖片。",
+    "ko": "팩 아이콘으로 올바른 PNG 이미지를 선택하세요."
+  },
+  "export.pack_icon_too_large": {
+    "ja": "パックアイコンの画像サイズが大きすぎます（8 MB 以下にしてください）。",
+    "en": "The pack icon image is too large (must be 8 MB or smaller).",
+    "zh-Hans": "资源包图标图片过大（请控制在 8 MB 以内）。",
+    "zh-Hant": "資源包圖示圖片過大（請控制在 8 MB 以內）。",
+    "ko": "팩 아이콘 이미지가 너무 큽니다 (8 MB 이하로 선택하세요)."
   }
 }

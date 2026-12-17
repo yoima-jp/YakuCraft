@@ -34,6 +34,8 @@ pub enum ProviderId {
     DeepSeek,
     #[serde(rename = "groq")]
     Groq,
+    #[serde(rename = "xai")]
+    Xai,
     #[serde(rename = "ollama")]
     Ollama,
     #[serde(rename = "lm-studio")]
@@ -56,6 +58,7 @@ impl ProviderId {
             Self::OpenRouter => "openrouter",
             Self::DeepSeek => "deepseek",
             Self::Groq => "groq",
+            Self::Xai => "xai",
             Self::Ollama => "ollama",
             Self::LmStudio => "lm-studio",
             Self::Anthropic => "anthropic",

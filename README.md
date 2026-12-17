@@ -62,7 +62,7 @@ FTB Quests は lang フォルダにある単一版・分割版の SNBT ファイ
 
 ### 書き出し
 
-- **リソースパック**: 選んだ Mod の翻訳を ZIP にまとめます。Minecraft のリソースパック設定で有効にしてください。
+- **リソースパック**: 選んだ Mod の翻訳を ZIP にまとめます。任意のアイコン画像（PNG）と説明文も設定できます。Minecraft のリソースパック設定で有効にしてください。
 - **インスタンスへ配置**: リソースパックを検出したインスタンスへ直接配置します。インスタンスを検出できない場合は選べません。
 - **言語ファイル**: `assets/<namespace>/lang/` に置く言語ファイルを書き出します。Minecraft が読み込む場所へ手動で配置してください。
 - **Mod JAR**: 翻訳を追加した JAR を書き出します。通常は元ファイルを変更しません。プロジェクトのインスタンスにある `mods` フォルダ内の JAR を直接置き換える場合は、Minecraft を終了してください。元の JAR はバックアップされ、アプリから戻せますが、ランチャーの更新や整合性確認で変更が戻る場合があります。
@@ -73,7 +73,7 @@ FTB Quests は lang フォルダにある単一版・分割版の SNBT ファイ
 
 ## AI 翻訳
 
-ChatGPT、OpenAI、Claude（Anthropic）、Gemini、OpenRouter、DeepSeek、Groq、Ollama、LM Studio、OpenAI 互換（カスタム）、DeepL に対応しています。OpenAI 互換 API はプロバイダーごとの URL を設定済みです。モデル一覧を取得できる場合は候補から選ぶか、モデル ID を直接入力できます。ChatGPT はログイン後に候補を自動取得し、取得できない場合は従来の候補を表示します。Ollama と LM Studio は API キーなしで使えます。Windows では API キーと ChatGPT のログイン資格情報を Windows 資格情報マネージャーに、Linux では Secret Service に保存します。Linux で AI 翻訳を使うには、GNOME Keyring、KWallet などの Secret Service 対応ストアと D-Bus セッションが必要です。
+ChatGPT、OpenAI、Claude（Anthropic）、Gemini、Grok（xAI）、OpenRouter、DeepSeek、Groq、Ollama、LM Studio、OpenAI 互換（カスタム）、DeepL に対応しています。OpenAI 互換 API はプロバイダーごとの URL を設定済みです。モデル一覧を取得できる場合は候補から選ぶか、モデル ID を直接入力できます。ChatGPT はログイン後に候補を自動取得し、取得できない場合は従来の候補を表示します。Ollama と LM Studio は API キーなしで使えます。Windows では API キーと ChatGPT のログイン資格情報を Windows 資格情報マネージャーに、Linux では Secret Service に保存します。Linux で AI 翻訳を使うには、GNOME Keyring、KWallet などの Secret Service 対応ストアと D-Bus セッションが必要です。
 
 PLaMo 3 Translate（0.8B / 2B / 8B）は llama.cpp 経由で CPU でも GPU（CUDA / Vulkan）でもローカル翻訳に使えます。既定のプロバイダーは PLaMo で、この PC 内だけで動き、アカウントも不要です。モデルとランタイムは自動では取得せず、設定画面でダウンロードを選んだときだけ取得します。対応する翻訳先言語は PLaMo の言語に限られます。
 

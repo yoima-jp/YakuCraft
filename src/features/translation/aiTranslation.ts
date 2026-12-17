@@ -24,6 +24,7 @@ const PROVIDER_LABELS: Record<Exclude<AiProviderId, "openai-compatible">, string
   openrouter: "OpenRouter",
   deepseek: "DeepSeek",
   groq: "Groq",
+  xai: "Grok",
   ollama: "Ollama",
   "lm-studio": "LM Studio",
   plamo: "PLaMo",
